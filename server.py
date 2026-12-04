@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""RemotePC - kontrol PC dari jauh lewat browser.
+"""RemotePC - kawal PC dari jauh melalui pelayar web.
 
-Jalankan di PC yang mau dikontrol:  python server.py
-Lalu buka alamat yang tertera dari HP / laptop lain dan login dengan password.
+Jalankan pada PC yang mahu dikawal:  python server.py
+Kemudian buka alamat yang dipaparkan dari telefon / komputer riba lain dan log masuk dengan kata laluan.
 """
 import argparse
 import asyncio
@@ -32,7 +32,7 @@ CONFIG_DIR = Path.home() / ".remote-pc"
 COOKIE = "rpc_session"
 SESSION_TTL = 12 * 3600
 
-if IS_WIN:  # supaya koordinat mss & pyautogui sama (piksel fisik)
+if IS_WIN:  # supaya koordinat mss & pyautogui sama (piksel fizikal)
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -41,17 +41,17 @@ if IS_WIN:  # supaya koordinat mss & pyautogui sama (piksel fisik)
 
 try:
     import types
-    # pyautogui -> mouseinfo memanggil sys.exit() bila tkinter tidak ada; kita tidak butuh MouseInfo.
+    # pyautogui -> mouseinfo memanggil sys.exit() jika tkinter tiada; kita tidak perlukan MouseInfo.
     sys.modules.setdefault("mouseinfo", types.ModuleType("mouseinfo"))
     import pyautogui
     pyautogui.PAUSE = 0
     pyautogui.FAILSAFE = False
     pyautogui.MINIMUM_DURATION = 0
     INPUT_OK = True
-except Exception as e:  # tidak ada display / izin
+except Exception as e:  # tiada paparan / kebenaran
     pyautogui = None
     INPUT_OK = False
-    print(f"[!] Kontrol input tidak tersedia: {e}")
+    print(f"[!] Kawalan input tidak tersedia: {e}")
 
 import mss
 from PIL import Image
@@ -85,7 +85,7 @@ MODKEYS = {"ctrl", "shift", "alt", "winleft", "command"}
 
 # ------------------------------------------------------------------ capture
 class Grabber:
-    """Satu thread khusus per klien (mss tidak thread-safe di semua OS)."""
+    """Satu thread khas bagi setiap klien (mss tidak thread-safe pada semua OS)."""
 
     def __init__(self):
         self.pool = ThreadPoolExecutor(1)
@@ -232,7 +232,7 @@ def valid_session(request) -> bool:
 
 @web.middleware
 async def guard(request: web.Request, handler):
-    # Tolak request lintas-origin (CSRF / cross-site websocket hijacking)
+    # Tolak permintaan merentas-origin (CSRF / cross-site websocket hijacking)
     origin = request.headers.get("Origin")
     if origin and (request.method != "GET" or request.path == "/ws"):
         if origin.split("://", 1)[-1] != request.headers.get("Host", ""):
@@ -249,7 +249,7 @@ async def login(request: web.Request):
     now = time.time()
     count, lock = FAILS.get(ip, (0, 0.0))
     if lock > now:
-        return web.json_response({"error": f"Terlalu banyak percobaan. Tunggu {int(lock - now)} detik."}, status=429)
+        return web.json_response({"error": f"Terlalu banyak cubaan. Tunggu {int(lock - now)} saat."}, status=429)
     try:
         data = await request.json()
     except Exception:
@@ -259,7 +259,7 @@ async def login(request: web.Request):
         count += 1
         FAILS[ip] = (count, now + min(300, 15 * 2 ** (count - 5)) if count >= 5 else 0.0)
         await asyncio.sleep(1)
-        return web.json_response({"error": "Password salah"}, status=401)
+        return web.json_response({"error": "Kata laluan salah"}, status=401)
     FAILS.pop(ip, None)
     tok = secrets.token_urlsafe(32)
     SESSIONS[tok] = now + SESSION_TTL
@@ -286,7 +286,7 @@ async def stream(ws: web.WebSocketResponse, c: Client, g: Grabber):
         try:
             geom, jpeg, digest = await loop.run_in_executor(g.pool, g.frame, c.monitor, c.scale, c.quality)
         except Exception as e:
-            await ws.send_json({"t": "error", "msg": f"capture gagal: {e}"})
+            await ws.send_json({"t": "error", "msg": f"tangkapan skrin gagal: {e}"})
             await asyncio.sleep(2)
             continue
         c.geom = geom
@@ -309,7 +309,7 @@ async def ws_handler(request: web.Request):
     try:
         mons = await loop.run_in_executor(g.pool, g.monitors)
     except Exception as e:
-        await ws.send_json({"t": "error", "msg": f"Tidak bisa menangkap layar: {e}"})
+        await ws.send_json({"t": "error", "msg": f"Tidak dapat menangkap skrin: {e}"})
         await ws.close()
         return ws
     await ws.send_json({
@@ -375,7 +375,7 @@ async def info(request: web.Request):
 
 async def run_cmd(request: web.Request):
     if ARGS.no_shell:
-        return web.json_response({"error": "shell dimatikan"}, status=403)
+        return web.json_response({"error": "shell dilumpuhkan"}, status=403)
     data = await request.json()
     cmd = str(data.get("cmd", "")).strip()
     cwd = Path(str(data.get("cwd") or Path.home())).expanduser()
@@ -386,7 +386,7 @@ async def run_cmd(request: web.Request):
         target = target.resolve()
         if target.is_dir():
             return web.json_response({"out": "", "code": 0, "cwd": str(target)})
-        return web.json_response({"out": "folder tidak ditemukan\n", "code": 1, "cwd": str(cwd)})
+        return web.json_response({"out": "folder tidak dijumpai\n", "code": 1, "cwd": str(cwd)})
     proc = await asyncio.create_subprocess_shell(
         cmd, cwd=str(cwd), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     try:
@@ -397,7 +397,7 @@ async def run_cmd(request: web.Request):
         out, timeout = b"", True
     text = out.decode(errors="replace")[-20000:]
     if timeout:
-        text += "\n[dihentikan: melebihi 30 detik]"
+        text += "\n[dihentikan: melebihi 30 saat]"
     return web.json_response({"out": text, "code": proc.returncode, "cwd": str(cwd)})
 
 
@@ -409,13 +409,13 @@ def _safe(path: str) -> Path:
     p = Path(path or str(Path.home())).expanduser().resolve()
     root = _files_root()
     if root and not (p == root or root in p.parents):
-        raise web.HTTPForbidden(text="di luar folder yang diizinkan")
+        raise web.HTTPForbidden(text="di luar folder yang dibenarkan")
     return p
 
 
 async def files_list(request: web.Request):
     if ARGS.no_files:
-        raise web.HTTPForbidden(text="file manager dimatikan")
+        raise web.HTTPForbidden(text="pengurus fail dilumpuhkan")
     p = _safe(request.query.get("path", ""))
     if not p.is_dir():
         raise web.HTTPNotFound(text="bukan folder")
@@ -439,7 +439,7 @@ async def files_list(request: web.Request):
 
 async def files_download(request: web.Request):
     if ARGS.no_files:
-        raise web.HTTPForbidden(text="file manager dimatikan")
+        raise web.HTTPForbidden(text="pengurus fail dilumpuhkan")
     p = _safe(request.query.get("path", ""))
     if not p.is_file():
         raise web.HTTPNotFound()
@@ -448,7 +448,7 @@ async def files_download(request: web.Request):
 
 async def files_upload(request: web.Request):
     if ARGS.no_files:
-        raise web.HTTPForbidden(text="file manager dimatikan")
+        raise web.HTTPForbidden(text="pengurus fail dilumpuhkan")
     dest = _safe(request.query.get("path", ""))
     if not dest.is_dir():
         raise web.HTTPNotFound(text="bukan folder")
@@ -477,11 +477,11 @@ POWER_CMDS = {
 
 async def power(request: web.Request):
     if ARGS.no_power:
-        return web.json_response({"error": "kontrol daya dimatikan"}, status=403)
+        return web.json_response({"error": "kawalan kuasa dilumpuhkan"}, status=403)
     action = (await request.json()).get("action")
     table = POWER_CMDS["win" if IS_WIN else "mac" if IS_MAC else "linux"]
     if action not in table:
-        return web.json_response({"error": "aksi tidak dikenal"}, status=400)
+        return web.json_response({"error": "tindakan tidak dikenali"}, status=400)
     subprocess.Popen(table[action], shell=True)
     return web.json_response({"ok": True})
 
@@ -534,16 +534,16 @@ def lan_ips():
 
 def main():
     global ARGS, PASS_HASH
-    ap = argparse.ArgumentParser(description="RemotePC - remote control PC lewat browser")
+    ap = argparse.ArgumentParser(description="RemotePC - kawalan jauh PC melalui pelayar web")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--password", help="password login (default: dibuat otomatis & disimpan di ~/.remote-pc/password)")
+    ap.add_argument("--password", help="kata laluan log masuk (lalai: dijana automatik & disimpan di ~/.remote-pc/password)")
     ap.add_argument("--cert"), ap.add_argument("--key")
-    ap.add_argument("--view-only", action="store_true", help="hanya lihat layar, tanpa mouse/keyboard")
+    ap.add_argument("--view-only", action="store_true", help="lihat skrin sahaja, tanpa tetikus/papan kekunci")
     ap.add_argument("--no-shell", action="store_true")
     ap.add_argument("--no-files", action="store_true")
     ap.add_argument("--no-power", action="store_true")
-    ap.add_argument("--files-root", help="batasi file manager ke folder ini (default: seluruh disk)")
+    ap.add_argument("--files-root", help="hadkan pengurus fail kepada folder ini (lalai: seluruh cakera)")
     ARGS = ap.parse_args()
     pw, fresh = load_password(ARGS.password)
     PASS_HASH = hashlib.sha256(pw.encode()).digest()
@@ -557,12 +557,12 @@ def main():
 
     print("\n=== RemotePC ===")
     for ip in lan_ips():
-        print(f"Buka dari perangkat lain : {scheme}://{ip}:{ARGS.port}")
-    print(f"Password                 : {pw}" + ("  (baru dibuat, disimpan di ~/.remote-pc/password)" if fresh else ""))
+        print(f"Buka dari peranti lain    : {scheme}://{ip}:{ARGS.port}")
+    print(f"Kata laluan              : {pw}" + ("  (baru dijana, disimpan di ~/.remote-pc/password)" if fresh else ""))
     if scheme == "http":
-        print("[!] HTTP tanpa enkripsi: pakai di jaringan sendiri / VPN (Tailscale) atau beri --cert/--key.")
+        print("[!] HTTP tanpa penyulitan: guna dalam rangkaian sendiri / VPN (Tailscale) atau beri --cert/--key.")
     if ARGS.view_only:
-        print("Mode: VIEW ONLY")
+        print("Mod: LIHAT SAHAJA")
     print()
     web.run_app(make_app(), host=ARGS.host, port=ARGS.port, ssl_context=ssl_ctx, print=None)
 
