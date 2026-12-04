@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -64,9 +65,14 @@ try:
     import pyperclip
 except Exception:
     pyperclip = None
+try:
+    import qrcode
+except Exception:
+    qrcode = None
 
 ARGS = None
 PASS_HASH = b""
+PASSWORD = ""
 SESSIONS: dict[str, float] = {}
 FAILS: dict[str, tuple[int, float]] = {}
 INPUT_POOL = ThreadPoolExecutor(1)
@@ -230,6 +236,19 @@ def valid_session(request) -> bool:
     return True
 
 
+PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "X-Forwarded-Host")
+
+
+def is_local(request: web.Request) -> bool:
+    """Benar hanya jika sambungan terus dari PC ini (bukan melalui terowong/proksi)."""
+    host = request.headers.get("Host", "").rsplit(":", 1)[0].strip("[]")
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    if any(h in request.headers for h in PROXY_HEADERS):
+        return False
+    return request.remote in ("127.0.0.1", "::1")
+
+
 @web.middleware
 async def guard(request: web.Request, handler):
     # Tolak permintaan merentas-origin (CSRF / cross-site websocket hijacking)
@@ -237,6 +256,10 @@ async def guard(request: web.Request, handler):
     if origin and (request.method != "GET" or request.path == "/ws"):
         if origin.split("://", 1)[-1] != request.headers.get("Host", ""):
             return web.json_response({"error": "bad origin"}, status=403)
+    if request.path.startswith("/setup") or request.path.startswith("/api/setup"):
+        if not is_local(request):
+            return web.json_response({"error": "Halaman ini hanya boleh dibuka pada PC ini (localhost)."}, status=403)
+        return await handler(request)
     if request.path in ("/", "/login") or request.path.startswith("/static/"):
         return await handler(request)
     if not valid_session(request):
@@ -318,7 +341,6 @@ async def ws_handler(request: web.Request):
         "features": {"shell": not ARGS.no_shell, "files": not ARGS.no_files, "power": not ARGS.no_power},
     })
     task = asyncio.create_task(stream(ws, c, g))
-    can_input = INPUT_OK and not ARGS.view_only
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -333,7 +355,7 @@ async def ws_handler(request: web.Request):
                 c.scale = min(max(float(d.get("scale", c.scale)), 0.25), 1.0)
                 c.monitor = int(d.get("monitor", c.monitor))
                 c.force = True
-            elif can_input:
+            elif INPUT_OK and not ARGS.view_only:
                 try:
                     await loop.run_in_executor(INPUT_POOL, do_input, c, d)
                 except Exception as e:
@@ -486,6 +508,90 @@ async def power(request: web.Request):
     return web.json_response({"ok": True})
 
 
+def addresses():
+    """Senarai alamat PC ini: [{label, ip}]."""
+    out = []
+    if psutil:
+        try:
+            for name, addrs in psutil.net_if_addrs().items():
+                for a in addrs:
+                    if a.family != socket.AF_INET:
+                        continue
+                    ip = a.address
+                    if ip.startswith(("127.", "169.254.")):
+                        continue
+                    ts = ip.startswith("100.") and 64 <= int(ip.split(".")[1]) <= 127
+                    out.append({"label": "Tailscale (dari luar rumah)" if ts else f"WiFi / LAN ({name})", "ip": ip, "ts": ts})
+        except Exception:
+            pass
+    if not out:
+        out = [{"label": "WiFi / LAN", "ip": ip, "ts": False} for ip in lan_ips() if ip != "127.0.0.1"]
+    out.sort(key=lambda a: a["ts"])
+    return out
+
+
+def base_scheme():
+    return "https" if ARGS.cert else "http"
+
+
+async def setup_page(request: web.Request):
+    return web.FileResponse(BASE / "static" / "setup.html")
+
+
+async def setup_state(request: web.Request):
+    sch = base_scheme()
+    addrs = [{"label": a["label"], "url": f"{sch}://{a['ip']}:{ARGS.port}"} for a in addresses()]
+    return web.json_response({
+        "addrs": addrs, "local": f"{sch}://localhost:{ARGS.port}", "password": PASSWORD,
+        "https": sch == "https", "qr": qrcode is not None, "input_ok": INPUT_OK,
+        "options": {"view_only": ARGS.view_only, "shell": not ARGS.no_shell, "files": not ARGS.no_files, "power": not ARGS.no_power},
+    })
+
+
+async def setup_options(request: web.Request):
+    d = await request.json()
+    ARGS.view_only = bool(d.get("view_only"))
+    ARGS.no_shell = not d.get("shell", True)
+    ARGS.no_files = not d.get("files", True)
+    ARGS.no_power = not d.get("power", True)
+    return web.json_response({"ok": True})
+
+
+async def setup_password(request: web.Request):
+    global PASSWORD, PASS_HASH
+    PASSWORD = secrets.token_urlsafe(9)
+    PASS_HASH = hashlib.sha256(PASSWORD.encode()).digest()
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    f = CONFIG_DIR / "password"
+    f.write_text(PASSWORD)
+    try:
+        f.chmod(0o600)
+    except Exception:
+        pass
+    SESSIONS.clear()  # semua peranti yang sedang log masuk akan terkeluar
+    return web.json_response({"password": PASSWORD})
+
+
+async def setup_qr(request: web.Request):
+    if qrcode is None:
+        raise web.HTTPNotFound()
+    text = request.query.get("text", "")[:300]
+    q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    q.add_data(text)
+    q.make(fit=True)
+    m = q.get_matrix()
+    n = len(m)
+    rects = "".join(f'<rect x="{x}" y="{y}" width="1" height="1"/>' for y, row in enumerate(m) for x, v in enumerate(row) if v)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
+           f'<rect width="{n}" height="{n}" fill="#fff"/><g fill="#000">{rects}</g></svg>')
+    return web.Response(text=svg, content_type="image/svg+xml")
+
+
+async def setup_stop(request: web.Request):
+    asyncio.get_running_loop().call_later(0.5, os._exit, 0)
+    return web.json_response({"ok": True})
+
+
 async def index(request: web.Request):
     return web.FileResponse(BASE / "static" / "index.html")
 
@@ -493,7 +599,9 @@ async def index(request: web.Request):
 def make_app():
     app = web.Application(middlewares=[guard], client_max_size=1 << 20)
     app.add_routes([
-        web.get("/", index), web.post("/login", login), web.post("/logout", logout),
+        web.get("/", index), web.get("/setup", setup_page), web.get("/api/setup/state", setup_state),
+        web.post("/api/setup/options", setup_options), web.post("/api/setup/password", setup_password),
+        web.get("/api/setup/qr", setup_qr), web.post("/api/setup/stop", setup_stop), web.post("/login", login), web.post("/logout", logout),
         web.get("/ws", ws_handler), web.get("/api/info", info), web.post("/api/exec", run_cmd),
         web.get("/api/files", files_list), web.get("/api/files/download", files_download),
         web.post("/api/files/upload", files_upload), web.post("/api/power", power),
@@ -533,7 +641,7 @@ def lan_ips():
 
 
 def main():
-    global ARGS, PASS_HASH
+    global ARGS, PASS_HASH, PASSWORD
     ap = argparse.ArgumentParser(description="RemotePC - kawalan jauh PC melalui pelayar web")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
@@ -543,9 +651,11 @@ def main():
     ap.add_argument("--no-shell", action="store_true")
     ap.add_argument("--no-files", action="store_true")
     ap.add_argument("--no-power", action="store_true")
+    ap.add_argument("--no-browser", action="store_true", help="jangan buka halaman Persediaan secara automatik")
     ap.add_argument("--files-root", help="hadkan pengurus fail kepada folder ini (lalai: seluruh cakera)")
     ARGS = ap.parse_args()
     pw, fresh = load_password(ARGS.password)
+    PASSWORD = pw
     PASS_HASH = hashlib.sha256(pw.encode()).digest()
 
     ssl_ctx = None
@@ -556,14 +666,17 @@ def main():
         scheme = "https"
 
     print("\n=== RemotePC ===")
-    for ip in lan_ips():
-        print(f"Buka dari peranti lain    : {scheme}://{ip}:{ARGS.port}")
+    for a in addresses() or [{"ip": ip} for ip in lan_ips()]:
+        print(f"Buka dari peranti lain    : {scheme}://{a['ip']}:{ARGS.port}")
     print(f"Kata laluan              : {pw}" + ("  (baru dijana, disimpan di ~/.remote-pc/password)" if fresh else ""))
     if scheme == "http":
         print("[!] HTTP tanpa penyulitan: guna dalam rangkaian sendiri / VPN (Tailscale) atau beri --cert/--key.")
     if ARGS.view_only:
         print("Mod: LIHAT SAHAJA")
-    print()
+    print(f"Halaman Persediaan (kod QR)  : {scheme}://localhost:{ARGS.port}/setup")
+    print("JANGAN tutup tetingkap ini selagi mahu kawal PC. Tekan Ctrl+C untuk berhenti.\n")
+    if not ARGS.no_browser:
+        threading.Timer(1.5, webbrowser.open, [f"{scheme}://localhost:{ARGS.port}/setup"]).start()
     web.run_app(make_app(), host=ARGS.host, port=ARGS.port, ssl_context=ssl_ctx, print=None)
 
 

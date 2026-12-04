@@ -4,7 +4,19 @@ Kawal PC dari jauh melalui pelayar web (telefon / komputer riba lain). Ejen Pyth
 
 **Ciri:** skrin langsung (berbilang monitor, laras kualiti/FPS) · tetikus & papan kekunci · sentuhan telefon (ketik = klik, tekan lama = klik kanan, 2 jari = skrol, mod Seret) · pintasan (Alt+Tab, Win, Ctrl+C …) · hantar teks/papan keratan · terminal · pengurus fail (muat turun/muat naik) · maklumat sistem · kunci/tidur/mula semula/matikan.
 
-## Cara menjalankan (pada PC yang mahu dikawal)
+## Cara paling mudah (untuk pemula)
+
+1. Pasang **Python 3** ([python.org/downloads](https://www.python.org/downloads/)). Di Windows, **tick "Add python.exe to PATH"**.
+2. Muat turun repo ini (butang hijau **Code → Download ZIP**) dan extract.
+3. **Klik dua kali**:
+   - Windows: `Mula.bat`
+   - Mac: `Mula.command` (kali pertama: klik kanan → Open)
+   - Linux: `./mula.sh`
+4. Pelayar akan terbuka dengan halaman **Persediaan**: imbas **kod QR** dengan telefon (WiFi sama), masukkan **kata laluan** yang dipaparkan — siap.
+
+Halaman Persediaan juga ada togol (lihat sahaja, matikan terminal/fail/kuasa), butang tukar kata laluan dan butang henti server. Halaman ini **hanya boleh dibuka pada PC itu sendiri**.
+
+## Cara manual (untuk yang biasa dengan terminal)
 
 ```bash
 pip install -r requirements.txt
@@ -13,7 +25,7 @@ python server.py
 
 Alamat (cth. `http://192.168.1.10:8765`) dan kata laluan akan dipaparkan (dijana secara automatik, disimpan di `~/.remote-pc/password`). Buka alamat itu dari peranti lain dan log masuk.
 
-Pilihan: `--port`, `--password`, `--view-only`, `--no-shell`, `--no-files`, `--no-power`, `--files-root FOLDER`, `--cert/--key` (HTTPS).
+Pilihan: `--port`, `--password`, `--view-only`, `--no-shell`, `--no-files`, `--no-power`, `--no-browser`, `--files-root FOLDER`, `--cert/--key` (HTTPS).
 
 ## Akses dari luar rumah (internet)
 
