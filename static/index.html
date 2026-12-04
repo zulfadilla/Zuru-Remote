@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>RemotePC</title>
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --txt:#e6e8ee; --mut:#8b93a5; --acc:#4f8cff; --bad:#ff5c5c; --ok:#3ecf8e; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; background:var(--bg); color:var(--txt); font:14px system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overflow:hidden; }
+  button,select,input { font:inherit; color:inherit; }
+  button { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 11px; cursor:pointer; }
+  button:hover { border-color:var(--acc); } button.on { background:var(--acc); border-color:var(--acc); }
+  button.danger { color:var(--bad); }
+  select,input[type=text],input[type=password] { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  #login { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; }
+  #login form { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:26px; width:100%; max-width:340px; display:grid; gap:12px; }
+  #login h1 { margin:0; font-size:20px; } #login p { margin:0; color:var(--mut); }
+  #err { color:var(--bad); min-height:18px; }
+  #app { display:none; height:100%; flex-direction:column; }
+  #bar { display:flex; gap:6px; align-items:center; padding:6px 8px; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; white-space:nowrap; }
+  #bar .sp { flex:1; } #status { color:var(--mut); font-size:12px; padding:0 6px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:5px; } .dot.ok { background:var(--ok); }
+  #main { flex:1; position:relative; min-height:0; display:flex; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; background:#000; min-width:0; }
+  canvas { max-width:100%; max-height:100%; outline:none; touch-action:none; cursor:crosshair; }
+  #keys { display:none; gap:5px; flex-wrap:wrap; padding:6px 8px; background:var(--panel); border-top:1px solid var(--line); }
+  #keys button { padding:6px 9px; font-size:12px; }
+  #drawer { display:none; width:min(420px,100%); background:var(--panel); border-left:1px solid var(--line); flex-direction:column; min-height:0; }
+  @media (max-width:700px){ #drawer{ position:absolute; inset:0 0 0 auto; z-index:5; width:100%; } }
+  #tabs { display:flex; gap:4px; padding:8px; border-bottom:1px solid var(--line); }
+  #tabs button.on { background:var(--acc); }
+  .pane { display:none; padding:12px; overflow:auto; flex:1; min-height:0; } .pane.on { display:flex; flex-direction:column; gap:10px; }
+  .kv { display:grid; grid-template-columns:90px 1fr; gap:6px 10px; } .kv b { color:var(--mut); font-weight:500; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--acc); }
+  #term { flex:1; min-height:140px; background:#000; border-radius:8px; padding:8px; font:12px ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; overflow:auto; word-break:break-all; }
+  #termform { display:flex; gap:6px; } #termform input { flex:1; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .frow { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px; cursor:pointer; } .frow:hover { background:var(--bg); }
+  .frow .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .frow .s { color:var(--mut); font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #paste { width:100%; min-height:70px; background:var(--bg); border:1px solid var(--line); border-radius:8px; color:var(--txt); padding:8px; font:inherit; }
+  #kb { position:fixed; opacity:0; width:1px; height:1px; left:0; top:0; }
+</style>
+</head>
+<body>
+<div id="login">
+  <form id="lf">
+    <h1>RemotePC</h1><p>Masukkan password yang tampil di PC target.</p>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+    <button class="on">Masuk</button><div id="err"></div>
+  </form>
+</div>
+
+<div id="app">
+  <div id="bar">
+    <span id="status"><span class="dot" id="dot"></span><span id="stxt">menyambung…</span></span>
+    <select id="quality" title="Kualitas"><option value="35">Rendah</option><option value="60" selected>Sedang</option><option value="85">Tinggi</option></select>
+    <select id="scale" title="Resolusi"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1" selected>100%</option></select>
+    <select id="fps" title="FPS"><option>5</option><option selected>10</option><option>15</option><option>24</option></select>
+    <select id="monitor" title="Monitor" style="display:none"></select>
+    <span class="sp"></span>
+    <button id="bDrag" title="Mode drag (sentuh)">Drag</button>
+    <button id="bKb" title="Keyboard HP">⌨</button>
+    <button id="bKeys">Tombol</button>
+    <button id="bPanel">Panel</button>
+    <button id="bFull">⛶</button>
+    <button id="bOut">Keluar</button>
+  </div>
+  <div id="main">
+    <div id="stage"><canvas id="cv" tabindex="0" width="16" height="9"></canvas></div>
+    <div id="drawer">
+      <div id="tabs">
+        <button data-t="info" class="on">Info</button><button data-t="term">Terminal</button>
+        <button data-t="files">File</button><button data-t="clip">Teks</button><button data-t="power">Daya</button>
+      </div>
+      <div class="pane on" id="p-info"><div class="kv" id="infokv"></div></div>
+      <div class="pane" id="p-term">
+        <div id="term"></div>
+        <form id="termform"><input id="cmd" type="text" placeholder="perintah…" autocomplete="off" autocapitalize="off"><button class="on">Run</button></form>
+      </div>
+      <div class="pane" id="p-files">
+        <div style="display:flex;gap:6px"><input id="fpath" type="text" style="flex:1"><button id="fgo">Buka</button></div>
+        <div style="display:flex;gap:6px"><label><button type="button" onclick="document.getElementById('fup').click()">Upload ke folder ini</button></label><input type="file" id="fup" multiple hidden></div>
+        <div id="flist"></div>
+      </div>
+      <div class="pane" id="p-clip">
+        <div style="color:var(--mut)">Ketik/paste teks di sini lalu kirim — akan diketik di PC (mendukung emoji & aksara non-Latin lewat clipboard).</div>
+        <textarea id="paste" placeholder="Teks…"></textarea>
+        <div class="grid2"><button id="sendText" class="on">Kirim ke PC</button><button id="sendEnter">Kirim + Enter</button></div>
+      </div>
+      <div class="pane" id="p-power">
+        <div class="grid2">
+          <button data-p="lock">Kunci layar</button><button data-p="sleep">Sleep</button>
+          <button data-p="logoff" class="danger">Log off</button><button data-p="restart" class="danger">Restart</button>
+          <button data-p="shutdown" class="danger">Shutdown</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="keys"></div>
+</div>
+<input id="kb" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+
+<script>
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d');
+let ws, retry = 0, viewOnly = false, dragMode = false, connected = false;
+let frames = 0, feats = {};
+
+/* ---------- auth ---------- */
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  if (r.status === 401) { showLogin(); throw new Error('unauthorized'); }
+  return r;
+}
+function showLogin() { $('#login').style.display = 'flex'; $('#app').style.display = 'none'; if (ws) { ws.onclose = null; ws.close(); } }
+function showApp() { $('#login').style.display = 'none'; $('#app').style.display = 'flex'; connect(); }
+$('#lf').onsubmit = async e => {
+  e.preventDefault(); $('#err').textContent = '';
+  const r = await fetch('/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ password: $('#pw').value }) });
+  const j = await r.json();
+  if (r.ok) { $('#pw').value = ''; showApp(); } else $('#err').textContent = j.error || 'Gagal';
+};
+$('#bOut').onclick = async () => { await fetch('/logout', { method:'POST' }); showLogin(); };
+fetch('/api/info').then(r => r.ok ? showApp() : 0);
+
+/* ---------- websocket ---------- */
+function setStatus(ok, txt) { $('#dot').className = 'dot' + (ok ? ' ok' : ''); $('#stxt').textContent = txt; }
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function sendCfg() {
+  send({ t:'cfg', quality:+$('#quality').value, scale:+$('#scale').value, fps:+$('#fps').value, monitor:+($('#monitor').value || 1) });
+}
+['quality','scale','fps','monitor'].forEach(id => $('#'+id).onchange = sendCfg);
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { retry = 0; connected = true; setStatus(true, 'terhubung'); sendCfg(); };
+  ws.onmessage = async ev => {
+    if (typeof ev.data === 'string') {
+      const m = JSON.parse(ev.data);
+      if (m.t === 'hello') {
+        viewOnly = m.view_only; feats = m.features; document.title = 'RemotePC – ' + m.host;
+        setStatus(true, m.host + (viewOnly ? ' (view only)' : ''));
+        const sel = $('#monitor'); sel.innerHTML = '';
+        for (let i = 1; i <= m.monitors; i++) sel.add(new Option('Layar ' + i, i));
+        sel.style.display = m.monitors > 1 ? '' : 'none';
+        $('#tabs [data-t=term]').style.display = feats.shell ? '' : 'none';
+        $('#tabs [data-t=files]').style.display = feats.files ? '' : 'none';
+        $('#tabs [data-t=power]').style.display = feats.power ? '' : 'none';
+      } else if (m.t === 'error') setStatus(false, m.msg);
+    } else {
+      const bmp = await createImageBitmap(ev.data);
+      if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
+      ctx.drawImage(bmp, 0, 0); bmp.close(); frames++;
+    }
+  };
+  ws.onclose = () => {
+    connected = false; setStatus(false, 'terputus, menyambung ulang…');
+    fetch('/api/info').then(r => { if (r.ok) setTimeout(connect, Math.min(5000, 500 * ++retry)); else showLogin(); });
+  };
+}
+
+/* ---------- mouse ---------- */
+function norm(cx, cy) {
+  const r = cv.getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (cx - r.left) / r.width)), y: Math.min(1, Math.max(0, (cy - r.top) / r.height)) };
+}
+const BTN = ['left', 'middle', 'right'];
+let moveQ = null;
+function queueMove(cx, cy) {
+  if (moveQ) { moveQ = { cx, cy }; return; }
+  moveQ = { cx, cy };
+  requestAnimationFrame(() => { const q = moveQ; moveQ = null; send({ t:'move', ...norm(q.cx, q.cy) }); });
+}
+cv.addEventListener('mousemove', e => queueMove(e.clientX, e.clientY));
+cv.addEventListener('mousedown', e => { e.preventDefault(); cv.focus(); send({ t:'down', b:BTN[e.button] || 'left', ...norm(e.clientX, e.clientY) }); });
+window.addEventListener('mouseup', e => { if (!connected) return; send({ t:'up', b:BTN[e.button] || 'left', ...norm(e.clientX, e.clientY) }); });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const n = v => v === 0 ? 0 : Math.sign(v) * Math.max(1, Math.round(Math.abs(v) / 100));
+  send({ t:'scroll', dy: -n(e.deltaY), dx: n(e.deltaX) });
+}, { passive:false });
+
+/* ---------- touch: tap=klik, tahan=klik kanan, 2 jari=scroll, Drag=seret ---------- */
+let tch = null;
+cv.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  if (e.touches.length === 2) { tch = { scroll:true, y:(e.touches[0].clientY + e.touches[1].clientY) / 2, acc:0 }; return; }
+  tch = { x0:t.clientX, y0:t.clientY, moved:false, long:false, down:false };
+  tch.timer = setTimeout(() => { if (!tch.moved) { tch.long = true; send({ t:'click', b:'right', ...norm(t.clientX, t.clientY) }); navigator.vibrate?.(20); } }, 550);
+  if (dragMode) { tch.down = true; send({ t:'down', b:'left', ...norm(t.clientX, t.clientY) }); }
+}, { passive:false });
+cv.addEventListener('touchmove', e => {
+  e.preventDefault(); if (!tch) return;
+  if (tch.scroll && e.touches.length === 2) {
+    const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    tch.acc += (y - tch.y) / 30; tch.y = y;
+    const n = Math.trunc(tch.acc); if (n) { send({ t:'scroll', dy:n }); tch.acc -= n; }
+    return;
+  }
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - tch.x0, t.clientY - tch.y0) > 8) { tch.moved = true; clearTimeout(tch.timer); }
+  if (tch.moved || dragMode) queueMove(t.clientX, t.clientY);
+}, { passive:false });
+cv.addEventListener('touchend', e => {
+  e.preventDefault(); if (!tch) return;
+  clearTimeout(tch.timer);
+  const t = e.changedTouches[0];
+  if (tch.down) send({ t:'up', b:'left', ...norm(t.clientX, t.clientY) });
+  else if (!tch.scroll && !tch.moved && !tch.long) send({ t:'click', b:'left', ...norm(t.clientX, t.clientY) });
+  if (e.touches.length === 0) tch = null;
+}, { passive:false });
+$('#bDrag').onclick = e => { dragMode = !dragMode; e.currentTarget.classList.toggle('on', dragMode); };
+
+/* ---------- keyboard ---------- */
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.id !== 'kb';
+window.addEventListener('keydown', e => {
+  if (!connected || $('#app').style.display === 'none' || typing() || document.activeElement.id === 'kb') return;
+  e.preventDefault(); if (e.repeat && e.key.length > 1 && /^(Control|Shift|Alt|Meta)$/.test(e.key)) return;
+  send({ t:'key', k:e.key, down:true });
+});
+window.addEventListener('keyup', e => {
+  if (!connected || typing() || document.activeElement.id === 'kb') return;
+  e.preventDefault(); if (e.key.length > 1) send({ t:'key', k:e.key, down:false });
+});
+// keyboard HP (input tersembunyi)
+const kb = $('#kb');
+$('#bKb').onclick = () => { kb.focus(); };
+kb.addEventListener('input', e => {
+  if (e.inputType === 'deleteContentBackward') send({ t:'hotkey', keys:['Backspace'] });
+  else if (e.inputType === 'insertLineBreak') send({ t:'hotkey', keys:['Enter'] });
+  else if (e.data) send({ t:'text', s:e.data });
+  kb.value = '';
+});
+kb.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); send({ t:'hotkey', keys:['Enter'] }); }
+  else if (e.key === 'Backspace' && kb.value === '') send({ t:'hotkey', keys:['Backspace'] });
+  else if (e.key.startsWith('Arrow') || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); send({ t:'hotkey', keys:[e.key] }); }
+});
+
+/* ---------- toolbar tombol khusus ---------- */
+const KEYS = [['Esc',['Escape']],['Tab',['Tab']],['Win',['Meta']],['↑',['ArrowUp']],['↓',['ArrowDown']],['←',['ArrowLeft']],['→',['ArrowRight']],
+  ['Enter',['Enter']],['Del',['Delete']],['Alt+Tab',['Alt','Tab']],['Alt+F4',['Alt','F4']],['Ctrl+C',['Control','c']],['Ctrl+V',['Control','v']],
+  ['Ctrl+A',['Control','a']],['Ctrl+Z',['Control','z']],['Ctrl+S',['Control','s']],['Win+D',['Meta','d']],['Win+L',['Meta','l']],['Ctrl+Shift+Esc',['Control','Shift','Escape']],['F5',['F5']],['F11',['F11']]];
+KEYS.forEach(([l, k]) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => send({ t:'hotkey', keys:k }); $('#keys').appendChild(b); });
+$('#bKeys').onclick = e => { const k = $('#keys'); const s = k.style.display !== 'flex'; k.style.display = s ? 'flex' : 'none'; e.currentTarget.classList.toggle('on', s); };
+$('#bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+/* ---------- panel ---------- */
+$('#bPanel').onclick = e => { const d = $('#drawer'); const s = d.style.display !== 'flex'; d.style.display = s ? 'flex' : 'none'; e.currentTarget.classList.toggle('on', s); if (s) loadInfo(); };
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
+  if (b.dataset.t === 'info') loadInfo(); if (b.dataset.t === 'files' && !$('#flist').children.length) listDir('');
+});
+const gb = n => (n / 1073741824).toFixed(1) + ' GB';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+async function loadInfo() {
+  const d = await (await api('/api/info')).json();
+  const bar = p => `<div class="bar"><i style="width:${p}%"></i></div>`;
+  let h = `<b>Host</b><span>${esc(d.host)}</span><b>OS</b><span>${esc(d.os)}</span><b>User</b><span>${esc(d.user)}</span>`;
+  if (d.cpu !== undefined) h += `<b>CPU</b><span>${d.cpu}% · ${d.cores} core${bar(d.cpu)}</span><b>RAM</b><span>${gb(d.ram.used)} / ${gb(d.ram.total)}${bar(d.ram.pct)}</span>
+    <b>Disk</b><span>${gb(d.disk.used)} / ${gb(d.disk.total)}${bar(d.disk.used / d.disk.total * 100)}</span><b>Uptime</b><span>${d.uptime}</span>`;
+  if (d.battery) h += `<b>Baterai</b><span>${d.battery.pct}%${d.battery.plugged ? ' (charging)' : ''}</span>`;
+  $('#infokv').innerHTML = h;
+}
+
+/* terminal */
+let cwd = '';
+const term = $('#term');
+$('#termform').onsubmit = async e => {
+  e.preventDefault();
+  const cmd = $('#cmd').value.trim(); if (!cmd) return; $('#cmd').value = '';
+  term.textContent += `\n$ ${cmd}\n`; term.scrollTop = 1e9;
+  const r = await api('/api/exec', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ cmd, cwd }) });
+  const j = await r.json(); if (j.cwd) cwd = j.cwd;
+  term.textContent += (j.out || j.error || '') ; term.scrollTop = 1e9;
+};
+
+/* file manager */
+let curDir = '';
+async function listDir(p) {
+  const r = await api('/api/files?path=' + encodeURIComponent(p));
+  if (!r.ok) { $('#flist').textContent = await r.text(); return; }
+  const j = await r.json(); curDir = j.path; $('#fpath').value = j.path;
+  const size = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? (n / 1e3).toFixed(0) + ' KB' : n + ' B';
+  const sep = j.path.includes('\\') ? '\\' : '/';
+  const rows = [];
+  if (j.parent) rows.push(`<div class="frow" data-d="${esc(j.parent)}">📁 <span class="n">..</span></div>`);
+  j.entries.forEach(e => {
+    const full = j.path.replace(/[\\/]$/, '') + sep + e.name;
+    rows.push(e.dir ? `<div class="frow" data-d="${esc(full)}">📁 <span class="n">${esc(e.name)}</span></div>`
+      : `<div class="frow" data-f="${esc(full)}">📄 <span class="n">${esc(e.name)}</span><span class="s">${size(e.size)}</span></div>`);
+  });
+  $('#flist').innerHTML = rows.join('');
+}
+$('#flist').onclick = e => {
+  const r = e.target.closest('.frow'); if (!r) return;
+  if (r.dataset.d) listDir(r.dataset.d); else if (r.dataset.f) location.href = '/api/files/download?path=' + encodeURIComponent(r.dataset.f);
+};
+$('#fgo').onclick = () => listDir($('#fpath').value);
+$('#fpath').onkeydown = e => { if (e.key === 'Enter') listDir($('#fpath').value); };
+$('#fup').onchange = async e => {
+  const fd = new FormData(); [...e.target.files].forEach(f => fd.append('file', f));
+  const r = await api('/api/files/upload?path=' + encodeURIComponent(curDir), { method:'POST', body: fd });
+  alert(r.ok ? 'Terupload: ' + (await r.json()).saved.join(', ') : 'Upload gagal'); e.target.value = ''; listDir(curDir);
+};
+
+/* teks & daya */
+$('#sendText').onclick = () => { send({ t:'text', s:$('#paste').value }); $('#paste').value = ''; };
+$('#sendEnter').onclick = () => { send({ t:'text', s:$('#paste').value }); send({ t:'hotkey', keys:['Enter'] }); $('#paste').value = ''; };
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
+  if (!confirm(`Yakin ${b.textContent.trim()} PC?`)) return;
+  const r = await api('/api/power', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:b.dataset.p }) });
+  if (!r.ok) alert('Gagal');
+});
+
+setInterval(() => { if (connected) { $('#stxt').dataset.fps = frames; } frames = 0; }, 1000);
+</script>
+</body>
+</html>
